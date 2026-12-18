@@ -9,6 +9,7 @@ namespace ManifestFinch.Desktop.Settings
     public sealed class UserSettings
     {
         public List<string> RecentRoots { get; set; } = new();
+        public bool SortProjectsByVulnerability { get; set; } = true;
         public Dictionary<string, List<string>> SubprojectOrder { get; set; } = new();
         public Dictionary<string, List<string>> ExcludedProjects { get; set; } = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         public bool StartWithSystem { get; set; } = false;

@@ -55,6 +55,7 @@ x:CompileBindings="True">
 		<conv:VulnerabilitySeverityToIconConverter x:Key="VulnerabilitySeverityToIcon" />
 		<conv:EcosystemToLabelConverter x:Key="EcosystemToLabel" />
 		<conv:ProjectStatusToBrushConverter x:Key="ProjectStatusToBrush" />
+		<conv:ProjectNodeIsInspectableConverter x:Key="ProjectNodeIsInspectable" />
 		<Flyout x:Key="SettingsFlyout"
 				x:DataType="vm:MainWindowViewModel">
 			<ScrollViewer MaxHeight="700">
@@ -343,7 +344,7 @@ x:CompileBindings="True">
 					BorderThickness="1"
 					CornerRadius="14">
 				<Grid Margin="10"
-					  RowDefinitions="Auto,Auto,*">
+					  RowDefinitions="Auto,Auto,Auto,*">
 					<DockPanel Grid.Row="0"
 							   LastChildFill="False"
 							   MinHeight="32">
@@ -364,7 +365,11 @@ x:CompileBindings="True">
 						</Button>
 					</DockPanel>
 
-					<WrapPanel Grid.Row="1"
+					<CheckBox Grid.Row="1" Content="Sort by vulnerability" FontSize="12"
+							  IsChecked="{Binding SortProjectsByVulnerability, Mode=TwoWay}"
+							  ToolTip.Tip="Turn off to restore your saved repository order." />
+
+					<WrapPanel Grid.Row="2"
 							   Margin="0,4,0,0">
 						<StackPanel Orientation="Horizontal"
 									Spacing="4"
@@ -417,13 +422,17 @@ x:CompileBindings="True">
 					</WrapPanel>
 
 					<!-- TreeView: ProjectGroup (root) → ProjectInfo (child) -->
-						<TreeView Grid.Row="2" Margin="0,5,0,0" x:Name="ProjectTree"
+						<TreeView Grid.Row="3" Margin="0,5,0,0" x:Name="ProjectTree"
 								  ItemsSource="{Binding ProjectGroups}"
 								  SelectedItem="{Binding SelectedTreeItem, Mode=TwoWay}">
 							<!-- optional: expand all groups by default -->
 							<TreeView.Styles>
 								<Style Selector="TreeViewItem">
 									<Setter Property="IsExpanded" Value="True" />
+									<Setter Property="IsEnabled" Value="{ReflectionBinding ., Converter={StaticResource ProjectNodeIsInspectable}}" />
+								</Style>
+								<Style Selector="TreeViewItem[IsEnabled=False]">
+									<Setter Property="MinHeight" Value="0" />
 								</Style>
 							</TreeView.Styles>
 
@@ -433,12 +442,18 @@ x:CompileBindings="True">
 												  x:DataType="vm:ProjectGroup"
 												  ItemsSource="{Binding Projects}">
 									<Border Classes="projectOrderRow">
-										<Grid ColumnDefinitions="Auto,*">
-											<Border Classes="projectGrip" PointerPressed="OnReorderPressed" PointerMoved="OnReorderMoved"
+										<Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="7">
+											<Border Classes="projectGrip"
+													IsVisible="{ReflectionBinding !DataContext.SortProjectsByVulnerability, RelativeSource={RelativeSource FindAncestor, AncestorType=TreeView}}"
+													PointerPressed="OnReorderPressed" PointerMoved="OnReorderMoved"
 													PointerReleased="OnReorderReleased" PointerCaptureLost="OnReorderCaptureLost">
 												<TextBlock Classes="gripMark" />
 											</Border>
-											<TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold"
+											<Border Grid.Column="1" Width="10" Height="10" CornerRadius="5"
+													VerticalAlignment="Center"
+													Background="{Binding Risk, Converter={StaticResource ProjectStatusToBrush}}"
+													ToolTip.Tip="{Binding Risk.StatusText}" />
+											<TextBlock Grid.Column="2" Text="{Binding Name}" FontWeight="SemiBold"
 													   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
 										</Grid>
 									</Border>
@@ -448,36 +463,35 @@ x:CompileBindings="True">
 								<DataTemplate DataType="models:ProjectInfo"
 											  x:DataType="models:ProjectInfo">
 									<Border Classes="projectOrderRow">
-									<Grid ColumnDefinitions="Auto,*">
-										<Border Classes="projectGrip" VerticalAlignment="Center" PointerPressed="OnReorderPressed"
-												PointerMoved="OnReorderMoved" PointerReleased="OnReorderReleased" PointerCaptureLost="OnReorderCaptureLost">
-											<TextBlock Classes="gripMark" />
-										</Border>
-									<Grid Grid.Column="1" ColumnDefinitions="Auto,*" ColumnSpacing="7">
-										<!-- status dot -->
-										<Border Width="10"
-												Height="10"
-												CornerRadius="5"
-												Margin="0,2,0,0"
-												Background="{Binding ., Converter={StaticResource ProjectStatusToBrush}}" />
-
-										<!-- text -->
-										<StackPanel Grid.Column="1" Spacing="2">
-											<TextBlock Text="{Binding Name}"
-													   TextTrimming="CharacterEllipsis"
-													   FontWeight="SemiBold" />
-											<TextBlock Text="{Binding Ecosystem, Converter={StaticResource EcosystemToLabel}}"
-													   FontSize="11"
-													   Foreground="{DynamicResource WorkspaceMuted}" />
-											<TextBlock Text="{Binding RootRelativePath}" FontSize="11"
-													   TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Path}"
-													   Foreground="{DynamicResource WorkspaceMuted}" />
-											<TextBlock Text="{Binding ScanIssue}" FontSize="11" TextTrimming="CharacterEllipsis"
-													   IsVisible="{Binding HasScanIssue}"
-													   ToolTip.Tip="{Binding ScanIssue}" Foreground="{DynamicResource WorkspaceDanger}" />
-										</StackPanel>
-									</Grid>
-									</Grid>
+										<Panel>
+											<Grid ColumnDefinitions="*,Auto" ColumnSpacing="7"
+												  IsVisible="{Binding !HasInspectionDetails}">
+												<TextBlock Text="{Binding Name}" FontSize="11" TextTrimming="CharacterEllipsis" />
+												<TextBlock Grid.Column="1" Text="No packages" FontSize="11"
+														   Foreground="{DynamicResource WorkspaceMuted}" />
+											</Grid>
+											<Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="7"
+												  IsVisible="{Binding HasInspectionDetails}">
+												<Border Classes="projectGrip" VerticalAlignment="Center" PointerPressed="OnReorderPressed"
+														PointerMoved="OnReorderMoved" PointerReleased="OnReorderReleased" PointerCaptureLost="OnReorderCaptureLost">
+													<TextBlock Classes="gripMark" />
+												</Border>
+												<Border Grid.Column="1" Width="10" Height="10" CornerRadius="5"
+														Margin="0,2,0,0" VerticalAlignment="Top"
+														Background="{Binding ., Converter={StaticResource ProjectStatusToBrush}}" />
+												<StackPanel Grid.Column="2" Spacing="2">
+													<TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" />
+													<TextBlock Text="{Binding Ecosystem, Converter={StaticResource EcosystemToLabel}}"
+															   FontSize="11" Foreground="{DynamicResource WorkspaceMuted}" />
+													<TextBlock Text="{Binding RootRelativePath}" FontSize="11"
+															   TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Path}"
+															   Foreground="{DynamicResource WorkspaceMuted}" />
+													<TextBlock Text="{Binding ScanIssue}" FontSize="11" TextTrimming="CharacterEllipsis"
+															   IsVisible="{Binding HasScanIssue}" ToolTip.Tip="{Binding ScanIssue}"
+															   Foreground="{DynamicResource WorkspaceDanger}" />
+												</StackPanel>
+											</Grid>
+										</Panel>
 									</Border>
 								</DataTemplate>
 							</TreeView.DataTemplates>

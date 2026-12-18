@@ -69,14 +69,14 @@ public sealed class WorkspaceRiskSummary
         return !project.Packages.Any() || project.Packages.Any(IsUnknownPackage);
     }
 
-    private static bool IsOutdatedPackage(PackageRef package)
+    internal static bool IsOutdatedPackage(PackageRef package)
     {
         return package.UpdateType is VersionUpdateType.Patch or
             VersionUpdateType.Minor or
             VersionUpdateType.Major;
     }
 
-    private static bool IsVulnerablePackage(PackageRef package)
+    internal static bool IsVulnerablePackage(PackageRef package)
     {
         if (package.VulnerabilityCount <= 0)
             return false;
@@ -88,9 +88,10 @@ public sealed class WorkspaceRiskSummary
             VulnerabilitySeverity.Unknown;
     }
 
-    private static bool IsUnknownPackage(PackageRef package)
+    internal static bool IsUnknownPackage(PackageRef package)
     {
         return package.UpdateType == VersionUpdateType.Unknown ||
-            package.VulnerabilitySeverity == VulnerabilitySeverity.NotChecked;
+            package.VulnerabilitySeverity == VulnerabilitySeverity.NotChecked ||
+            package.VulnerabilityCheckIncomplete;
     }
 }

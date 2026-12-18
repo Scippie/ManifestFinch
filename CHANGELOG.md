@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+- Show subprojects with no packages as compact rows and keep scan diagnostics available.
+- Show the strongest dependency status beside each repository and sort repositories by vulnerability after each scan, with a saved manual order available.
+
 ## [1.1.0] - 2026-12-01
 
 - Add repository baselines for dependency and advisory changes, with coverage notes for unverified comparisons.

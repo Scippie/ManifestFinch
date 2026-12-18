@@ -1,9 +1,9 @@
 ﻿using System;
 using System.Globalization;
-using System.Linq;
 using Avalonia.Data.Converters;
 using Avalonia.Media;
 using ManifestFinch.Core.Models;
+using ManifestFinch.Desktop.ViewModels;
 
 namespace ManifestFinch.Desktop.Converters;
 
@@ -17,38 +17,31 @@ public sealed class ProjectStatusToBrushConverter : IValueConverter
 
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
-        if (value is not ProjectInfo proj)
-            return UnknownBrush;
-
-        var hasPackages = proj.Packages.Any();
-        if (!hasPackages)
-            return UnknownBrush;
-
-        var hasVulnerabilities = proj.Packages.Any(p =>
-            p.VulnerabilityCount > 0 &&
-            p.VulnerabilitySeverity != VulnerabilitySeverity.None &&
-            p.VulnerabilitySeverity != VulnerabilitySeverity.NotApplicable &&
-            p.VulnerabilitySeverity != VulnerabilitySeverity.NotChecked);
-        if (hasVulnerabilities)
-            return VulnerableBrush;
-
-        // Any package with an update?
-        var hasOutdated = proj.Packages.Any(p =>
-            p.UpdateType == VersionUpdateType.Patch ||
-            p.UpdateType == VersionUpdateType.Minor ||
-            p.UpdateType == VersionUpdateType.Major);
-
-        if (hasOutdated)
-            return OutdatedBrush;
-
-        var hasUnknown = proj.Packages.Any(p =>
-            p.UpdateType == VersionUpdateType.Unknown ||
-            p.VulnerabilitySeverity == VulnerabilitySeverity.NotChecked);
-
-        return hasUnknown ? UnknownBrush : OkBrush;
+        var status = value switch
+        {
+            ProjectRisk risk => risk.Status,
+            ProjectInfo project => ProjectRisk.FromPackages(project.Packages, project.HasScanIssue).Status,
+            _ => ProjectStatus.Unknown
+        };
+        return status switch
+        {
+            ProjectStatus.Clean => OkBrush,
+            ProjectStatus.Updates => OutdatedBrush,
+            ProjectStatus.Vulnerable => VulnerableBrush,
+            _ => UnknownBrush
+        };
     }
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
         => throw new NotSupportedException();
+}
+
+public sealed class ProjectNodeIsInspectableConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        value is not ProjectInfo { HasInspectionDetails: false };
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
 }
 

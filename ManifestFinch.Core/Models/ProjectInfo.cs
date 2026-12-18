@@ -133,6 +133,7 @@ namespace ManifestFinch.Core.Models
         public string RootRelativePath { get; internal set; } = string.Empty;
         public string? ScanIssue { get; init; }
         public bool HasScanIssue => ScanIssue is not null;
+        public bool HasInspectionDetails => Packages.Count > 0 || HasScanIssue;
         public Ecosystem Ecosystem { get; init; }
         public List<PackageRef> Packages { get; init; } = new();
     }

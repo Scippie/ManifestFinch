@@ -121,7 +121,8 @@ On first launch, ManifestFinch copies the old settings when its own settings fil
 6. Use **Rescan** to immediately refresh saved roots without waiting for the automatic background rescan.
 7. Use **Export HTML** to save the current scan results as a local report.
 8. Select a child and click **Stop tracking <name>**, or select its group and click **Remove repository from watchlist**. Confirm the named target. To show excluded children again, select their group and click **Restore subprojects**.
-9. Drag the grip beside a folder or subproject to reorder it among its siblings. You can also select a row and press **Alt+Up** or **Alt+Down**. ManifestFinch remembers the order after rescans and restarts.
+9. The Projects sidebar shows each repository's overall status and sorts repositories by vulnerability after each scan. Turn off **Sort by vulnerability** to restore your saved repository order. In manual order, drag the grip or press **Alt+Up** or **Alt+Down** on a selected row. Subprojects keep their own manual order.
+10. Subprojects with no packages appear as compact rows. A subproject with a scan error stays selectable so you can read the diagnostic.
 
 Typical workflows:
 

@@ -61,7 +61,10 @@ public sealed class MainWindowViewModelTests : IDisposable
     [Fact]
     public async Task RemovalUsesCurrentTreeNodeAndRestoresExclusionsAfterRestart()
     {
-        var handler = new FakeHandler(new ProjectInfo { Name = "Api", Path = Path.Combine(_rootPath, "Api.csproj") });
+        var handler = new FakeHandler(new ProjectInfo
+        {
+            Name = "Api", Path = Path.Combine(_rootPath, "Api.csproj"), Packages = { CreatePackage("Example.Api") }
+        });
         var vm = CreateViewModel(handler);
         vm.OfflineMode = true;
         await vm.ScanFolderAsync(_rootPath, append: true, TestContext.Current.CancellationToken);
@@ -109,6 +112,7 @@ public sealed class MainWindowViewModelTests : IDisposable
         var handler = new FakeHandler(new ProjectInfo { Name = "Api", Path = Path.Combine(_rootPath, "Api.csproj") });
         var vm = CreateViewModel(handler);
         vm.OfflineMode = true;
+        vm.SortProjectsByVulnerability = false;
         await vm.ScanFolderAsync(_rootPath, append: true, ct);
         await vm.ScanFolderAsync(second, append: true, ct);
 
@@ -116,6 +120,7 @@ public sealed class MainWindowViewModelTests : IDisposable
         Assert.Equal(new[] { second, _rootPath }, vm.ProjectGroups.Select(group => group.RootPath));
 
         vm = CreateViewModel(handler);
+        Assert.False(vm.SortProjectsByVulnerability);
         await vm.RescanSavedRootsAsync(ct);
         Assert.Equal(new[] { second, _rootPath }, vm.ProjectGroups.Select(group => group.RootPath));
         await vm.ScanFolderAsync(second, append: true, ct);
@@ -127,8 +132,8 @@ public sealed class MainWindowViewModelTests : IDisposable
     {
         var ct = TestContext.Current.CancellationToken;
         var handler = new FakeHandler(
-            new ProjectInfo { Name = "Api", Path = Path.Combine(_rootPath, "Api.csproj") },
-            new ProjectInfo { Name = "Worker", Path = Path.Combine(_rootPath, "Worker.csproj") });
+            new ProjectInfo { Name = "Api", Path = Path.Combine(_rootPath, "Api.csproj"), Packages = { CreatePackage("Example.Api") } },
+            new ProjectInfo { Name = "Worker", Path = Path.Combine(_rootPath, "Worker.csproj"), Packages = { CreatePackage("Example.Worker") } });
         var vm = CreateViewModel(handler);
         vm.OfflineMode = true;
         await vm.ScanFolderAsync(_rootPath, append: true, ct);
@@ -147,6 +152,65 @@ public sealed class MainWindowViewModelTests : IDisposable
         vm = CreateViewModel(handler);
         await vm.RescanSavedRootsAsync(ct);
         Assert.Equal(new[] { "Worker", "Api" }, vm.Projects.Select(project => project.Name));
+    }
+
+    [Fact]
+    public async Task EmptySubprojectsCannotBeSelectedButScanErrorsRemainInspectable()
+    {
+        var empty = new ProjectInfo { Name = "Empty", Path = Path.Combine(_rootPath, "Empty.csproj") };
+        var unreadable = new ProjectInfo
+        {
+            Name = "Unreadable", Path = Path.Combine(_rootPath, "Unreadable.csproj"), ScanIssue = "Invalid project XML."
+        };
+        var vm = CreateViewModel(new FakeHandler(empty, unreadable));
+        vm.OfflineMode = true;
+        await vm.ScanFolderAsync(_rootPath, append: true, TestContext.Current.CancellationToken);
+
+        Assert.False(empty.HasInspectionDetails);
+        Assert.Same(unreadable, vm.SelectedTreeItem);
+        vm.SelectedTreeItem = empty;
+        Assert.Same(unreadable, vm.SelectedTreeItem);
+        Assert.Equal(unreadable.ScanIssue, vm.ScanCoverageMessage);
+    }
+
+    [Fact]
+    public async Task RiskSortingPrioritizesSeverityAndReordersAfterRescan()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var second = Directory.CreateDirectory(Path.Combine(_rootPath, "second")).FullName;
+        var high = CreatePackage("Example.One");
+        high.VulnerabilitySeverity = VulnerabilitySeverity.High;
+        high.VulnerabilityCount = 1;
+        var critical = CreatePackage("Example.Two");
+        critical.VulnerabilitySeverity = VulnerabilitySeverity.Critical;
+        critical.VulnerabilityCount = 1;
+        var handler = new FakeHandler(root =>
+        [
+            new ProjectInfo
+            {
+                Name = "Api", Path = Path.Combine(root, "Api.csproj"), Packages = { root == second ? critical : high }
+            },
+            new ProjectInfo { Name = "Empty", Path = Path.Combine(root, "Empty.csproj") }
+        ]);
+        var vm = CreateViewModel(handler);
+        vm.OfflineMode = true;
+        await vm.ScanFolderAsync(_rootPath, append: true, ct);
+        await vm.ScanFolderAsync(second, append: true, ct);
+        Assert.Equal(new[] { second, _rootPath }, vm.ProjectGroups.Select(group => group.RootPath));
+        Assert.Equal(VulnerabilitySeverity.Critical, vm.ProjectGroups[0].Risk.HighestSeverity);
+        Assert.Equal(ProjectStatus.Vulnerable, vm.ProjectGroups[0].Risk.Status);
+
+        vm.SortProjectsByVulnerability = false;
+        Assert.Equal(new[] { _rootPath, second }, vm.ProjectGroups.Select(group => group.RootPath));
+        vm.SortProjectsByVulnerability = true;
+        Assert.Equal(second, vm.ProjectGroups[0].RootPath);
+        vm.SelectedTreeItem = vm.ProjectGroups[0];
+
+        critical.VulnerabilitySeverity = VulnerabilitySeverity.Low;
+        await vm.RescanSavedRootsInBackgroundAsync(manual: true, ct);
+        Assert.Equal(new[] { _rootPath, second }, vm.ProjectGroups.Select(group => group.RootPath));
+        Assert.Equal(VulnerabilitySeverity.High, vm.ProjectGroups[0].Risk.HighestSeverity);
+        Assert.Same(vm.ProjectGroups[1], vm.SelectedTreeItem);
     }
 
     [Fact]
@@ -540,7 +604,7 @@ public sealed class MainWindowViewModelTests : IDisposable
     public void SelectedPackage_ExposesRichVulnerabilityAdvisoryDetails()
     {
         var viewModel = CreateViewModel(new FakeHandler());
-        viewModel.SelectedProject = new ProjectInfo { Name = "portal" };
+        viewModel.SelectedProject = new ProjectInfo { Name = "portal", Packages = { CreatePackage("vite") } };
 
         viewModel.SelectedPackage = new PackageRef
         {
@@ -763,11 +827,15 @@ public sealed class MainWindowViewModelTests : IDisposable
 
     private sealed class FakeHandler : IEcosystemHandler
     {
-        private readonly IReadOnlyList<ProjectInfo> _projects;
+        private readonly Func<string, IReadOnlyList<ProjectInfo>> _scan;
 
-        public FakeHandler(params ProjectInfo[] projects)
+        public FakeHandler(params ProjectInfo[] projects) : this(_ => projects)
         {
-            _projects = projects;
+        }
+
+        public FakeHandler(Func<string, IReadOnlyList<ProjectInfo>> scan)
+        {
+            _scan = scan;
         }
 
         public Ecosystem Ecosystem => Ecosystem.DotNet;
@@ -781,7 +849,7 @@ public sealed class MainWindowViewModelTests : IDisposable
             CancellationToken ct = default)
         {
             ScanCalls++;
-            return Task.FromResult(_projects);
+            return Task.FromResult(_scan(rootPath));
         }
 
         public Task EnrichWithLatestVersionsAsync(
