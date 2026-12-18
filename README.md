@@ -9,7 +9,7 @@ ManifestFinch is local-first: project files are read from your machine, source c
 
 This project started as a personal tool to help me keep my own projects up to date and easier to review. I developed it for my own workflow, with OpenAI assistance used for parts of the implementation, review, and documentation process. I am publishing it because it may also help other developers monitor dependencies, spot outdated packages, and keep projects safer.
 
-![Version](https://img.shields.io/badge/version-1.1.0-blue)
+![Version](https://img.shields.io/badge/version-1.1.1-blue)
 ![.NET](https://img.shields.io/badge/.NET-10.0-5C2D91?logo=dotnet)
 ![Platform](https://img.shields.io/badge/platform-Windows-blue)
 ![Platform](https://img.shields.io/badge/Linux-FCC624?style=flat&logo=linux&logoColor=black)
@@ -20,6 +20,10 @@ This project started as a personal tool to help me keep my own projects up to da
 [![CI](https://github.com/Scippie/manifestfinch/actions/workflows/ci.yml/badge.svg)](https://github.com/Scippie/manifestfinch/actions/workflows/ci.yml)
 [![Release](https://github.com/Scippie/manifestfinch/actions/workflows/release.yml/badge.svg)](https://github.com/Scippie/manifestfinch/actions/workflows/release.yml)
 [![Latest release](https://img.shields.io/github/v/release/Scippie/manifestfinch)](https://github.com/Scippie/manifestfinch/releases)
+
+## Screenshot
+
+![ManifestFinch in dark mode showing repository status, detected technologies, and the dependency table](docs/screenshots/Manifest-main.png)
 
 ## Features
 
@@ -121,8 +125,8 @@ On first launch, ManifestFinch copies the old settings when its own settings fil
 6. Use **Rescan** to immediately refresh saved roots without waiting for the automatic background rescan.
 7. Use **Export HTML** to save the current scan results as a local report.
 8. Select a child and click **Stop tracking <name>**, or select its group and click **Remove repository from watchlist**. Confirm the named target. To show excluded children again, select their group and click **Restore subprojects**.
-9. The Projects sidebar shows each repository's overall status and sorts repositories by vulnerability after each scan. Turn off **Sort by vulnerability** to restore your saved repository order. In manual order, drag the grip or press **Alt+Up** or **Alt+Down** on a selected row. Subprojects keep their own manual order.
-10. Subprojects with no packages appear as compact rows. A subproject with a scan error stays selectable so you can read the diagnostic.
+9. The Projects sidebar starts with repositories collapsed so you can scan their status and detected technologies, such as **.NET 10 · Vue · Rust**. Use **Find repository** to filter by name or technology. **Sort by vulnerability** ranks repositories and subprojects after each scan. Turn it off to restore your saved manual order, then drag the grip or press **Alt+Up** or **Alt+Down** on a selected row.
+10. Subprojects with no packages appear as compact rows at the end of their repository. A subproject with a scan error stays selectable so you can read the diagnostic.
 
 Typical workflows:
 

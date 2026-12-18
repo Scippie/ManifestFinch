@@ -108,6 +108,26 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             .GetName().Version?.ToString(3) ?? "0.0.0";
 
     public ObservableCollection<ProjectGroup> ProjectGroups { get; } = new();
+    private readonly ObservableCollection<ProjectGroup> _visibleProjectGroups = new();
+    public ReadOnlyObservableCollection<ProjectGroup> VisibleProjectGroups { get; }
+    public bool HasNoRepositoryMatches => !string.IsNullOrWhiteSpace(_repositorySearch) && VisibleProjectGroups.Count == 0;
+
+    private string _repositorySearch = string.Empty;
+    public string RepositorySearch
+    {
+        get => _repositorySearch;
+        set
+        {
+            value ??= string.Empty;
+            if (value == _repositorySearch)
+                return;
+
+            _repositorySearch = value;
+            RefreshVisibleRepositories();
+            OnPropertyChanged();
+        }
+    }
+
     public bool SortProjectsByVulnerability
     {
         get => _settings.SortProjectsByVulnerability;
@@ -326,7 +346,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         StatusMessage = "Rescanning saved roots...";
         try
         {
+            var expandedRoots = ProjectGroups.Where(group => group.IsExpanded).Select(group => group.RootPath).ToHashSet(PathComparer);
             ProjectGroups.Clear();
+            RefreshVisibleRepositories();
             Projects.Clear();
             RefreshWorkspaceRiskSummary();
             SelectedTreeItem = null;
@@ -342,6 +364,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
                     retryUnresolvedLatestVersions: false);
                 if (group is not null)
                 {
+                    group.IsExpanded = expandedRoots.Contains(group.RootPath);
                     ProjectGroups.Add(group);
                     RebuildFlatProjects();
 
@@ -350,7 +373,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
                 }
             }
 
-            SelectProjectOrRepository(ProjectGroups.FirstOrDefault());
+            SelectedTreeItem = VisibleProjectGroups.FirstOrDefault();
             if (!Projects.Any())
             {
                 SelectedProject = null;
@@ -395,21 +418,25 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
             var selectedProject = SelectedProject;
             var selectedRoot = selectedProject is null ? SelectedTreeItem as ProjectGroup : FindParent(selectedProject);
+            var expandedRoots = ProjectGroups.Where(group => group.IsExpanded).Select(group => group.RootPath).ToHashSet(PathComparer);
             ProjectGroups.Clear();
             foreach (var group in nextGroups)
+            {
+                group.IsExpanded = expandedRoots.Contains(group.RootPath);
                 ProjectGroups.Add(group);
+            }
 
             RebuildFlatProjects();
 
-            var nextRoot = ProjectGroups.FirstOrDefault(group => PathComparer.Equals(group.RootPath, selectedRoot?.RootPath));
-            if (selectedProject is not null && nextRoot?.Projects.FirstOrDefault(project =>
+            var nextRoot = VisibleProjectGroups.FirstOrDefault(group => PathComparer.Equals(group.RootPath, selectedRoot?.RootPath));
+            if (selectedProject is not null && nextRoot is { IsExpanded: true } && nextRoot.Projects.FirstOrDefault(project =>
                     project.HasInspectionDetails && project.Ecosystem == selectedProject.Ecosystem &&
                     PathComparer.Equals(project.Path, selectedProject.Path)) is { } nextProject)
                 SelectedTreeItem = nextProject;
             else if (nextRoot is not null)
                 SelectedTreeItem = nextRoot;
             else
-                SelectProjectOrRepository(ProjectGroups.FirstOrDefault());
+                SelectedTreeItem = VisibleProjectGroups.FirstOrDefault();
 
             if (ProjectGroups.Any())
             {
@@ -460,6 +487,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         InspectionService? inspectionService,
         Action<bool>? setAutostart)
     {
+        VisibleProjectGroups = new ReadOnlyObservableCollection<ProjectGroup>(_visibleProjectGroups);
         _inspectionService = inspectionService ?? CreateDefaultInspectionService();
         _setAutostart = setAutostart ?? AutostartService.SetAutostart;
 
@@ -889,7 +917,11 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
             var selectedRoot = SelectedTreeItem as ProjectGroup;
             if (ProjectGroups.FirstOrDefault(g => PathComparer.Equals(g.RootPath, folderPath)) is { } existing)
+            {
+                if (nextGroup is not null)
+                    nextGroup.IsExpanded = existing.IsExpanded;
                 ProjectGroups.Remove(existing);
+            }
 
             if (nextGroup is not null)
             {
@@ -909,12 +941,14 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
             if (ProjectGroups.Any())
             {
-                if (nextGroup is not null && selectedRoot is not null && PathComparer.Equals(selectedRoot.RootPath, nextGroup.RootPath))
+                if (nextGroup is not null && VisibleProjectGroups.Contains(nextGroup) &&
+                    selectedRoot is not null && PathComparer.Equals(selectedRoot.RootPath, nextGroup.RootPath))
                     SelectedTreeItem = nextGroup;
-                else if (selectedRoot is not null && ProjectGroups.Contains(selectedRoot))
+                else if (selectedRoot is not null && VisibleProjectGroups.Contains(selectedRoot))
                     SelectedTreeItem = selectedRoot;
                 else if (SelectedProject is null || !Projects.Contains(SelectedProject))
-                    SelectProjectOrRepository(nextGroup ?? ProjectGroups.FirstOrDefault());
+                    SelectProjectOrRepository(nextGroup is not null && VisibleProjectGroups.Contains(nextGroup)
+                        ? nextGroup : VisibleProjectGroups.FirstOrDefault());
 
                 var groupName = nextGroup?.Name ?? GetRootDisplayName(folderPath);
                 var groupProjectCount = nextGroup?.Projects.Count ?? 0;
@@ -1119,17 +1153,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         group.ScannedAtUtc = DateTimeOffset.UtcNow;
         group.DiscoveryIssues = discoveryIssues.ToArray();
 
-        var ranks = new Dictionary<string, int>(PathComparer);
-        if (_settings.SubprojectOrder.TryGetValue(root, out var savedOrder) && savedOrder is not null)
-            for (var index = 0; index < savedOrder.Count; index++)
-                if (savedOrder[index] is { } key)
-                    ranks.TryAdd(key, index);
-
-        IEnumerable<ProjectInfo> visibleProjects = projects;
-        if (ranks.Count > 0)
-            visibleProjects = visibleProjects.OrderBy(project => ranks.GetValueOrDefault(SubprojectKey(root, project), int.MaxValue));
-
-        foreach (var project in visibleProjects)
+        group.DetectedProjectOrder = projects.Select(project => SubprojectKey(root, project)).ToArray();
+        foreach (var project in projects)
             group.Projects.Add(project);
 
         return group.Projects.Any() || group.DiscoveryIssues.Length > 0 || _settings.ExcludedProjects.ContainsKey(root) ? group : null;
@@ -1143,20 +1168,21 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     }
 
     private static string SubprojectKey(string root, ProjectInfo project) =>
-        $"{project.Ecosystem}:{Path.GetRelativePath(root, project.Path)}";
+        $"{project.Ecosystem}:{(string.IsNullOrEmpty(project.Path) ? project.Name : Path.GetRelativePath(root, project.Path))}";
 
     private ProjectGroup? FindParent(ProjectInfo project) =>
         ProjectGroups.FirstOrDefault(group => group.Projects.Contains(project));
 
     internal bool CanReorderProject(object? source, object? target)
     {
-        if (IsScanning || ReferenceEquals(source, target))
+        if (IsScanning || SortProjectsByVulnerability || ReferenceEquals(source, target))
             return false;
 
         return (source, target) switch
         {
-            (ProjectGroup root, ProjectGroup other) => !SortProjectsByVulnerability && ProjectGroups.Contains(root) && ProjectGroups.Contains(other),
-            (ProjectInfo { HasInspectionDetails: true } project, ProjectInfo other) => FindParent(project)?.Projects.Contains(other) == true,
+            (ProjectGroup root, ProjectGroup other) => ProjectGroups.Contains(root) && ProjectGroups.Contains(other),
+            (ProjectInfo { HasInspectionDetails: true } project, ProjectInfo { HasInspectionDetails: true } other) =>
+                FindParent(project)?.Projects.Contains(other) == true,
             _ => false
         };
     }
@@ -1237,7 +1263,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         var selected = SelectedTreeItem;
         object? target = selected switch
         {
-            ProjectGroup root => ProjectGroups.ElementAtOrDefault(ProjectGroups.IndexOf(root) + direction),
+            ProjectGroup root => VisibleProjectGroups.ElementAtOrDefault(VisibleProjectGroups.IndexOf(root) + direction),
             ProjectInfo child when FindParent(child) is { } parent =>
                 parent.Projects.ElementAtOrDefault(parent.Projects.IndexOf(child) + direction),
             _ => null
@@ -1294,8 +1320,13 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     private void RebuildFlatProjects()
     {
         foreach (var group in ProjectGroups)
+        {
             group.RefreshRisk();
+            group.RefreshTechnology();
+            ApplySubprojectOrder(group);
+        }
         ApplyProjectOrder();
+        RefreshVisibleRepositories();
 
         Projects.Clear();
         foreach (var p in ProjectGroups.SelectMany(g => g.Projects))
@@ -1304,29 +1335,82 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         RefreshWorkspaceRiskSummary();
     }
 
-    private void SelectProjectOrRepository(ProjectGroup? group) =>
-        SelectedTreeItem = (object?)group?.Projects.FirstOrDefault(project => project.HasInspectionDetails) ?? group;
+    private void RefreshVisibleRepositories()
+    {
+        var query = _repositorySearch.Trim();
+        var matches = ProjectGroups.Where(group => query.Length == 0 ||
+            group.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            group.TechnologyLabel.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+
+        var selectedRoot = SelectedProject is { } project ? FindParent(project) : SelectedTreeItem as ProjectGroup;
+        if (selectedRoot is not null && !matches.Contains(selectedRoot))
+            SelectedTreeItem = null;
+
+        ApplyOrder(_visibleProjectGroups, matches);
+        OnPropertyChanged(nameof(HasNoRepositoryMatches));
+    }
+
+    private void SelectProjectOrRepository(ProjectGroup? group)
+    {
+        var project = group?.Projects.FirstOrDefault(candidate => candidate.HasInspectionDetails);
+        if (group is not null && project is not null)
+            group.IsExpanded = true;
+        SelectedTreeItem = (object?)project ?? group;
+    }
 
     private void ApplyProjectOrder()
     {
-        var savedPositions = new Dictionary<string, int>(PathComparer);
-        for (var index = 0; index < _settings.RecentRoots.Count; index++)
-            savedPositions.TryAdd(_settings.RecentRoots[index], index);
+        var positions = GetOrderPositions(_settings.RecentRoots);
+        var savedOrder = ProjectGroups.OrderBy(group => positions.GetValueOrDefault(group.RootPath, int.MaxValue));
+        ApplyOrder(ProjectGroups, SortProjectsByVulnerability ? savedOrder.OrderByDescending(group => group.Risk) : savedOrder);
+    }
+
+    private void ApplySubprojectOrder(ProjectGroup group)
+    {
+        if (group.Projects.Count < 2)
+            return;
+
+        var savedPositions = GetOrderPositions(_settings.SubprojectOrder.GetValueOrDefault(group.RootPath));
+        var detectedPositions = GetOrderPositions(group.DetectedProjectOrder);
+        var manualOrder = group.Projects
+            .Select(project => (Project: project, Key: SubprojectKey(group.RootPath, project)))
+            .OrderBy(item => savedPositions.GetValueOrDefault(item.Key, int.MaxValue))
+            .ThenBy(item => detectedPositions.GetValueOrDefault(item.Key, int.MaxValue))
+            .Select(item => item.Project);
 
         var ordered = SortProjectsByVulnerability
-            ? ProjectGroups.OrderByDescending(group => group.Risk.Status)
-                .ThenByDescending(group => group.Risk.SeverityRank)
-                .ThenByDescending(group => group.Risk.VulnerablePackages)
-                .ThenBy(group => savedPositions.GetValueOrDefault(group.RootPath, int.MaxValue))
-            : ProjectGroups.OrderBy(group => savedPositions.GetValueOrDefault(group.RootPath, int.MaxValue));
+            ? manualOrder.OrderByDescending(project => ProjectRisk.FromPackages(project.Packages, project.HasScanIssue))
+            : manualOrder;
 
+        ApplyOrder(group.Projects, ordered.OrderByDescending(project => project.HasInspectionDetails));
+    }
+
+    private static Dictionary<string, int> GetOrderPositions(IReadOnlyList<string>? order)
+    {
+        var positions = new Dictionary<string, int>(PathComparer);
+        if (order is null)
+            return positions;
+
+        for (var index = 0; index < order.Count; index++)
+            if (order[index] is { } key)
+                positions.TryAdd(key, index);
+        return positions;
+    }
+
+    private static void ApplyOrder<T>(ObservableCollection<T> collection, IEnumerable<T> ordered)
+    {
         var order = ordered.ToArray();
         for (var index = 0; index < order.Length; index++)
         {
-            var current = ProjectGroups.IndexOf(order[index]);
-            if (current != index)
-                ProjectGroups.Move(current, index);
+            var current = collection.IndexOf(order[index]);
+            if (current < 0)
+                collection.Insert(index, order[index]);
+            else if (current != index)
+                collection.Move(current, index);
         }
+
+        while (collection.Count > order.Length)
+            collection.RemoveAt(collection.Count - 1);
     }
 
     private void RefreshWorkspaceRiskSummary()

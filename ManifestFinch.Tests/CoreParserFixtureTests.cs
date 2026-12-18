@@ -16,7 +16,7 @@ public sealed class CoreParserFixtureTests : IDisposable
         var portal = Directory.CreateDirectory(Path.Combine(_rootPath, "portal")).FullName;
         File.WriteAllText(Path.Combine(_rootPath, "Directory.Packages.props"), """<Project><ItemGroup><PackageVersion Include="Worker" Version="1.0.0"/></ItemGroup></Project>""");
         File.WriteAllText(Path.Combine(_rootPath, "src", "Directory.Packages.props"), """<Project><ItemGroup><PackageVersion Include="Worker" Version="2.0.0"/></ItemGroup></Project>""");
-        File.WriteAllText(Path.Combine(function, "Api.csproj"), """<Project><ItemGroup><PackageReference Include="Worker"/><PackageReference Include="Missing"/><PackageReference Include="Extension" VersionOverride="3.0.0"/></ItemGroup></Project>""");
+        File.WriteAllText(Path.Combine(function, "Api.csproj"), """<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include="Worker"/><PackageReference Include="Missing"/><PackageReference Include="Extension" VersionOverride="3.0.0"/></ItemGroup></Project>""");
         File.WriteAllText(Path.Combine(portal, "package.json"), """{"name":"portal","dependencies":{"vue":"3.5.0"}}""");
         var sha = new string('a', 40);
         File.WriteAllText(Path.Combine(flows, "ci.yml"), $"jobs:\n  build:\n    steps:\n      - uses: actions/checkout@{sha} # v1.0.0");
@@ -24,7 +24,9 @@ public sealed class CoreParserFixtureTests : IDisposable
         var vm = new ManifestFinch.Desktop.ViewModels.MainWindowViewModel(
             Path.Combine(_rootPath, "settings.json"), service, _ => { }) { OfflineMode = true };
         await vm.ScanFolderAsync(_rootPath, ct: TestContext.Current.CancellationToken);
-        var projects = Assert.Single(vm.ProjectGroups).Projects;
+        var repository = Assert.Single(vm.ProjectGroups);
+        Assert.Equal(".NET 10 · Vue · GitHub Actions", repository.TechnologyLabel);
+        var projects = repository.Projects;
         Assert.Equal(3, projects.Count);
         vm.SelectedTreeItem = Assert.Single(vm.ProjectGroups);
         Assert.Equal(5, vm.FilteredPackageRows.Count());
@@ -52,6 +54,10 @@ public sealed class CoreParserFixtureTests : IDisposable
         Assert.Equal("vue", Assert.Single(Assert.Single(projects, p => p.Ecosystem == Ecosystem.Npm).Packages).PackageName);
         using var index = DirectoryHelpers.UseFileIndex(_rootPath);
         Assert.Empty(DirectoryHelpers.EnumerateFilesSafe(portal, "*.csproj"));
+
+        vm.SelectedTreeItem = Assert.Single(projects, project => project.Ecosystem == Ecosystem.Npm);
+        await vm.RemoveSelectedProjectAsync();
+        Assert.Equal(".NET 10 · GitHub Actions", repository.TechnologyLabel);
     }
 
 

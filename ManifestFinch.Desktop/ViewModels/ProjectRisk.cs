@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using ManifestFinch.Core.Models;
 
@@ -12,8 +13,17 @@ public enum ProjectStatus
 }
 
 public readonly record struct ProjectRisk(ProjectStatus Status, VulnerabilitySeverity HighestSeverity, int VulnerablePackages)
+    : IComparable<ProjectRisk>
 {
-    internal int SeverityRank => Rank(HighestSeverity);
+    public int CompareTo(ProjectRisk other)
+    {
+        var status = Status.CompareTo(other.Status);
+        if (status != 0)
+            return status;
+
+        var severity = Rank(HighestSeverity).CompareTo(Rank(other.HighestSeverity));
+        return severity != 0 ? severity : VulnerablePackages.CompareTo(other.VulnerablePackages);
+    }
 
     public string StatusText => Status switch
     {

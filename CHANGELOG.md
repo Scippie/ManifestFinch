@@ -2,8 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [1.1.1] - 2026-12-18
 
+- Find watched repositories by name or detected technology from the Projects sidebar.
+- List detected technologies beside each repository, including .NET target versions and Vue.
+- Start with repositories collapsed and preserve open rows during rescans. Sort subprojects by severity and keep empty rows at the bottom.
 - Show subprojects with no packages as compact rows and keep scan diagnostics available.
 - Show the strongest dependency status beside each repository and sort repositories by vulnerability after each scan, with a saved manual order available.
 

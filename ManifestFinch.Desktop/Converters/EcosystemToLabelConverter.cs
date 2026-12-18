@@ -2,6 +2,7 @@
 using System.Globalization;
 using Avalonia.Data.Converters;
 using ManifestFinch.Core.Models;
+using ManifestFinch.Desktop.ViewModels;
 
 namespace ManifestFinch.Desktop.Converters;
 
@@ -11,21 +12,7 @@ public sealed class EcosystemToLabelConverter : IValueConverter
 
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
-        if (value is not Ecosystem eco)
-            return string.Empty;
-
-        return eco switch
-        {
-            Ecosystem.DotNet => ".NET",
-            Ecosystem.Npm => "npm",
-            Ecosystem.Python => "Python",
-            Ecosystem.Java => "Java",
-            Ecosystem.Php => "PHP",
-            Ecosystem.Go => "Go",
-            Ecosystem.Rust => "Rust",
-            Ecosystem.GitHubActions => "GitHub Actions",
-            _ => eco.ToString()
-        };
+        return value is Ecosystem ecosystem ? ProjectTechnology.EcosystemLabel(ecosystem) : string.Empty;
     }
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)

@@ -37,21 +37,27 @@ public sealed class DotNetEcosystemHandler : IEcosystemHandler
 
             try
             {
+                var doc = XDocument.Load(csprojPath);
+                var root = doc.Root;
+                if (root is null || root.Name.LocalName != "Project")
+                    throw new System.Xml.XmlException("Expected a Project root element.");
+                var ns = root.Name.Namespace;
+
                 var project = new ProjectInfo
                 {
                     Name = projName,
                     Path = csprojPath,
-                    Ecosystem = Ecosystem.DotNet
+                    Ecosystem = Ecosystem.DotNet,
+                    TargetFrameworks = root.Elements(ns + "PropertyGroup").Elements()
+                        .Where(element => element.Name == ns + "TargetFramework" || element.Name == ns + "TargetFrameworks")
+                        .SelectMany(element => element.Value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToArray()
                 };
 
                 var projectDir = Path.GetDirectoryName(csprojPath) ?? rootPath;
                 var assetsData = ReadFromProjectAssets(
                     Path.Combine(projectDir, "obj", "project.assets.json"));
-
-                var doc = XDocument.Load(csprojPath);
-                if (doc.Root?.Name.LocalName != "Project")
-                    throw new System.Xml.XmlException("Expected a Project root element.");
-                var ns = doc.Root?.Name.Namespace ?? XNamespace.None;
 
                 if (!centralByDirectory.TryGetValue(projectDir, out var central))
                     centralByDirectory[projectDir] = central = ReadCentralVersions(projectDir, rootPath);

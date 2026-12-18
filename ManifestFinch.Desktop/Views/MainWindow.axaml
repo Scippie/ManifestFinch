@@ -344,7 +344,7 @@ x:CompileBindings="True">
 					BorderThickness="1"
 					CornerRadius="14">
 				<Grid Margin="10"
-					  RowDefinitions="Auto,Auto,Auto,*">
+					  RowDefinitions="Auto,Auto,Auto,Auto,*">
 					<DockPanel Grid.Row="0"
 							   LastChildFill="False"
 							   MinHeight="32">
@@ -365,11 +365,15 @@ x:CompileBindings="True">
 						</Button>
 					</DockPanel>
 
-					<CheckBox Grid.Row="1" Content="Sort by vulnerability" FontSize="12"
-							  IsChecked="{Binding SortProjectsByVulnerability, Mode=TwoWay}"
-							  ToolTip.Tip="Turn off to restore your saved repository order." />
+					<TextBox Grid.Row="1" Margin="0,6,0,0" Watermark="Find repository"
+							 AutomationProperties.Name="Find repository"
+							 Text="{Binding RepositorySearch, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
 
-					<WrapPanel Grid.Row="2"
+					<CheckBox Grid.Row="2" Content="Sort by vulnerability" FontSize="12"
+							  IsChecked="{Binding SortProjectsByVulnerability, Mode=TwoWay}"
+							  ToolTip.Tip="Turn off to restore your saved repository and subproject order." />
+
+					<WrapPanel Grid.Row="3"
 							   Margin="0,4,0,0">
 						<StackPanel Orientation="Horizontal"
 									Spacing="4"
@@ -422,14 +426,15 @@ x:CompileBindings="True">
 					</WrapPanel>
 
 					<!-- TreeView: ProjectGroup (root) → ProjectInfo (child) -->
-						<TreeView Grid.Row="3" Margin="0,5,0,0" x:Name="ProjectTree"
-								  ItemsSource="{Binding ProjectGroups}"
+						<TreeView Grid.Row="4" Margin="0,5,0,0" x:Name="ProjectTree"
+								  ItemsSource="{Binding VisibleProjectGroups}"
 								  SelectedItem="{Binding SelectedTreeItem, Mode=TwoWay}">
-							<!-- optional: expand all groups by default -->
 							<TreeView.Styles>
 								<Style Selector="TreeViewItem">
-									<Setter Property="IsExpanded" Value="True" />
 									<Setter Property="IsEnabled" Value="{ReflectionBinding ., Converter={StaticResource ProjectNodeIsInspectable}}" />
+								</Style>
+								<Style Selector="TreeViewItem[Level=0]">
+									<Setter Property="IsExpanded" Value="{ReflectionBinding IsExpanded, Mode=TwoWay, FallbackValue=False}" />
 								</Style>
 								<Style Selector="TreeViewItem[IsEnabled=False]">
 									<Setter Property="MinHeight" Value="0" />
@@ -442,7 +447,7 @@ x:CompileBindings="True">
 												  x:DataType="vm:ProjectGroup"
 												  ItemsSource="{Binding Projects}">
 									<Border Classes="projectOrderRow">
-										<Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="7">
+										<Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="7">
 											<Border Classes="projectGrip"
 													IsVisible="{ReflectionBinding !DataContext.SortProjectsByVulnerability, RelativeSource={RelativeSource FindAncestor, AncestorType=TreeView}}"
 													PointerPressed="OnReorderPressed" PointerMoved="OnReorderMoved"
@@ -455,6 +460,13 @@ x:CompileBindings="True">
 													ToolTip.Tip="{Binding Risk.StatusText}" />
 											<TextBlock Grid.Column="2" Text="{Binding Name}" FontWeight="SemiBold"
 													   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+											<Border Grid.Column="3" Padding="6,1" CornerRadius="5" VerticalAlignment="Center" MaxWidth="180"
+													IsVisible="{Binding HasTechnologyLabel}"
+													Background="{DynamicResource WorkspaceSurface}"
+													BorderBrush="{DynamicResource WorkspaceEdge}" BorderThickness="1">
+												<TextBlock Text="{Binding TechnologyLabel}" FontSize="11" TextWrapping="Wrap"
+														   Foreground="{DynamicResource WorkspaceMuted}" />
+											</Border>
 										</Grid>
 									</Border>
 								</TreeDataTemplate>
@@ -472,7 +484,9 @@ x:CompileBindings="True">
 											</Grid>
 											<Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="7"
 												  IsVisible="{Binding HasInspectionDetails}">
-												<Border Classes="projectGrip" VerticalAlignment="Center" PointerPressed="OnReorderPressed"
+												<Border Classes="projectGrip" VerticalAlignment="Center"
+														IsVisible="{ReflectionBinding !DataContext.SortProjectsByVulnerability, RelativeSource={RelativeSource FindAncestor, AncestorType=TreeView}}"
+														PointerPressed="OnReorderPressed"
 														PointerMoved="OnReorderMoved" PointerReleased="OnReorderReleased" PointerCaptureLost="OnReorderCaptureLost">
 													<TextBlock Classes="gripMark" />
 												</Border>
@@ -496,6 +510,9 @@ x:CompileBindings="True">
 								</DataTemplate>
 							</TreeView.DataTemplates>
 						</TreeView>
+					<TextBlock Grid.Row="4" Margin="0,10,0,0" Text="No matching repositories."
+							   IsVisible="{Binding HasNoRepositoryMatches}" TextWrapping="Wrap"
+							   Foreground="{DynamicResource WorkspaceMuted}" />
 				</Grid>
 			</Border>
 

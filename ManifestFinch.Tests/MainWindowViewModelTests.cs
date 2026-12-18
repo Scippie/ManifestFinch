@@ -136,6 +136,7 @@ public sealed class MainWindowViewModelTests : IDisposable
             new ProjectInfo { Name = "Worker", Path = Path.Combine(_rootPath, "Worker.csproj"), Packages = { CreatePackage("Example.Worker") } });
         var vm = CreateViewModel(handler);
         vm.OfflineMode = true;
+        vm.SortProjectsByVulnerability = false;
         await vm.ScanFolderAsync(_rootPath, append: true, ct);
         var group = Assert.Single(vm.ProjectGroups);
         var api = group.Projects[0];
@@ -171,6 +172,45 @@ public sealed class MainWindowViewModelTests : IDisposable
         vm.SelectedTreeItem = empty;
         Assert.Same(unreadable, vm.SelectedTreeItem);
         Assert.Equal(unreadable.ScanIssue, vm.ScanCoverageMessage);
+    }
+
+    [Fact]
+    public async Task SubprojectSortingKeepsEmptyRowsLastAndRepositoriesStartCollapsed()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var low = CreatePackage("Example.Low");
+        low.VulnerabilitySeverity = VulnerabilitySeverity.Low;
+        low.VulnerabilityCount = 1;
+        var high = CreatePackage("Example.High");
+        high.VulnerabilitySeverity = VulnerabilitySeverity.High;
+        high.VulnerabilityCount = 1;
+        var handler = new FakeHandler(
+            new ProjectInfo { Name = "Empty", Path = Path.Combine(_rootPath, "Empty.csproj") },
+            new ProjectInfo { Name = "Low", Path = Path.Combine(_rootPath, "Low.csproj"), Packages = { low } },
+            new ProjectInfo { Name = "High", Path = Path.Combine(_rootPath, "High.csproj"), Packages = { high } });
+        var vm = CreateViewModel(handler);
+        vm.OfflineMode = true;
+        await vm.ScanFolderAsync(_rootPath, append: true, ct);
+        var root = Assert.Single(vm.ProjectGroups);
+        Assert.Equal(new[] { "High", "Low", "Empty" }, root.Projects.Select(project => project.Name));
+
+        vm.SortProjectsByVulnerability = false;
+        Assert.Equal(new[] { "Low", "High", "Empty" }, root.Projects.Select(project => project.Name));
+        vm.SortProjectsByVulnerability = true;
+
+        vm = CreateViewModel(handler);
+        await vm.RescanSavedRootsAsync(ct);
+        root = Assert.Single(vm.ProjectGroups);
+        Assert.False(root.IsExpanded);
+        Assert.Same(root, vm.SelectedTreeItem);
+        Assert.Equal(new[] { "High", "Low", "Empty" }, root.Projects.Select(project => project.Name));
+
+        root.IsExpanded = true;
+        low.VulnerabilitySeverity = VulnerabilitySeverity.Critical;
+        await vm.RescanSavedRootsInBackgroundAsync(manual: true, ct);
+        root = Assert.Single(vm.ProjectGroups);
+        Assert.True(root.IsExpanded);
+        Assert.Equal(new[] { "Low", "High", "Empty" }, root.Projects.Select(project => project.Name));
     }
 
     [Fact]
@@ -211,6 +251,58 @@ public sealed class MainWindowViewModelTests : IDisposable
         Assert.Equal(new[] { _rootPath, second }, vm.ProjectGroups.Select(group => group.RootPath));
         Assert.Equal(VulnerabilitySeverity.High, vm.ProjectGroups[0].Risk.HighestSeverity);
         Assert.Same(vm.ProjectGroups[1], vm.SelectedTreeItem);
+    }
+
+    [Fact]
+    public async Task RepositorySearchMatchesNamesAndTechnologiesWithoutChangingSavedOrder()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var api = Directory.CreateDirectory(Path.Combine(_rootPath, "api-project")).FullName;
+        var portal = Directory.CreateDirectory(Path.Combine(_rootPath, "portal-project")).FullName;
+        var handler = new FakeHandler(root => root == api
+            ? [new ProjectInfo { Name = "Api", Path = Path.Combine(root, "Api.csproj"), TargetFrameworks = ["net10.0"] }]
+            : [new ProjectInfo
+            {
+                Name = "Frontend", Path = Path.Combine(root, "package.json"), Ecosystem = Ecosystem.Npm,
+                Packages = { new PackageRef { Ecosystem = Ecosystem.Npm, PackageName = "vue" } }
+            }]);
+        var vm = CreateViewModel(handler);
+        vm.OfflineMode = true;
+        await vm.ScanFolderAsync(api, append: true, ct);
+        await vm.ScanFolderAsync(portal, append: true, ct);
+        var savedOrder = vm.ProjectGroups.ToArray();
+        vm.SelectedTreeItem = Assert.Single(savedOrder, group => group.RootPath == portal);
+
+        vm.RepositorySearch = " .net 10 ";
+        Assert.Equal(api, Assert.Single(vm.VisibleProjectGroups).RootPath);
+        Assert.Null(vm.SelectedTreeItem);
+        vm.RepositorySearch = "VUE";
+        Assert.Equal(portal, Assert.Single(vm.VisibleProjectGroups).RootPath);
+        vm.RepositorySearch = "api";
+        Assert.Equal(api, Assert.Single(vm.VisibleProjectGroups).RootPath);
+        vm.RepositorySearch = "project";
+        Assert.Equal(savedOrder, vm.VisibleProjectGroups.ToArray());
+        vm.RepositorySearch = "missing";
+        Assert.Empty(vm.VisibleProjectGroups);
+        Assert.True(vm.HasNoRepositoryMatches);
+        vm.RepositorySearch = string.Empty;
+        Assert.Equal(savedOrder, vm.VisibleProjectGroups.ToArray());
+        Assert.Equal(savedOrder, vm.ProjectGroups.ToArray());
+        Assert.False(vm.HasNoRepositoryMatches);
+    }
+
+    [Fact]
+    public void RepositoryTechnologyListsEveryDetectedTypeOnce()
+    {
+        var label = ProjectTechnology.FromProjects(
+        [
+            new ProjectInfo { Ecosystem = Ecosystem.Rust },
+            new ProjectInfo { Ecosystem = Ecosystem.DotNet, TargetFrameworks = ["net10.0-windows"] },
+            new ProjectInfo { Ecosystem = Ecosystem.Npm },
+            new ProjectInfo { Ecosystem = Ecosystem.DotNet, TargetFrameworks = ["net10.0"] }
+        ]);
+
+        Assert.Equal(".NET 10 · npm · Rust", label);
     }
 
     [Fact]

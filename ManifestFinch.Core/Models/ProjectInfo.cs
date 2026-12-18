@@ -135,6 +135,7 @@ namespace ManifestFinch.Core.Models
         public bool HasScanIssue => ScanIssue is not null;
         public bool HasInspectionDetails => Packages.Count > 0 || HasScanIssue;
         public Ecosystem Ecosystem { get; init; }
+        public string[] TargetFrameworks { get; init; } = [];
         public List<PackageRef> Packages { get; init; } = new();
     }
 }
